@@ -7,6 +7,8 @@ Skyrim SE 1.5.97 的 SKSE 插件。人形 NPC 可以在近战攻击中转向当�
 - [下载 0.8.1 安装包](https://github.com/assafsadgmcgb/NPCAttackTracking/releases/download/v0.8.1/NPCAttackTracking-0.8.1-Skyrim-1.5.97.zip)
 - [下载游戏内演示视频](https://github.com/assafsadgmcgb/NPCAttackTracking/releases/download/v0.8.1/NPCAttackTracking-Demo.mp4)
 
+https://github.com/user-attachments/assets/f8326630-3843-4bfc-8b8c-1bd4743cd553
+
 ## 安装
 
 用 MO2 安装 `NPCAttackTracking-0.8.1-Skyrim-1.5.97.zip`。已有旧版时，可保留自定义 INI；要应用新版默认值，可同时更新 DLL 和 INI。需要 Skyrim SE 1.5.97、SKSE 2.0.20 和对应的 Address Library。配置文件位于 `SKSE/Plugins/NPCAttackTracking.ini`，修改后重新启动游戏。
