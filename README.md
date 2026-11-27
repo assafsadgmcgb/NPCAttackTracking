@@ -4,14 +4,14 @@ Skyrim SE 1.5.97 的 SKSE 插件。人形 NPC 可以在近战攻击中转向当�
 
 ## 下载与演示
 
-- [下载 0.8.1 安装包](https://github.com/assafsadgmcgb/NPCAttackTracking/releases/download/v0.8.1/NPCAttackTracking-0.8.1-Skyrim-1.5.97.zip)
+- [下载 0.8.3 安装包](https://github.com/assafsadgmcgb/NPCAttackTracking/releases/download/v0.8.3/NPCAttackTracking-0.8.3-Skyrim-1.5.97.zip)
 - [下载游戏内演示视频](https://github.com/assafsadgmcgb/NPCAttackTracking/releases/download/v0.8.1/NPCAttackTracking-Demo.mp4)
 
 https://github.com/user-attachments/assets/f8326630-3843-4bfc-8b8c-1bd4743cd553
 
 ## 安装
 
-用 MO2 安装 `NPCAttackTracking-0.8.1-Skyrim-1.5.97.zip`。已有旧版时，可保留自定义 INI；要应用新版默认值，可同时更新 DLL 和 INI。需要 Skyrim SE 1.5.97、SKSE 2.0.20 和对应的 Address Library。配置文件位于 `SKSE/Plugins/NPCAttackTracking.ini`，修改后重新启动游戏。
+用 MO2 安装 `NPCAttackTracking-0.8.3-Skyrim-1.5.97.zip`。已有旧版时，可保留自定义 INI；要应用新版默认值，可同时更新 DLL 和 INI。需要 Skyrim SE 1.5.97、SKSE 2.0.20 和对应的 Address Library。配置文件位于 `SKSE/Plugins/NPCAttackTracking.ini`，修改后重新启动游戏。
 
 ## 游戏内方向显示
 
@@ -84,11 +84,21 @@ https://github.com/user-attachments/assets/f8326630-3843-4bfc-8b8c-1bd4743cd553
 |---|---|
 | `NPCAttackTrackingTurn 0.30` | 判定结束后继续转向 0.30 游戏秒。填 0 表示结束后立即停转 |
 | `NPCAttackTrackingTurn finish` | 直到转到最后一次判定出的朝向 |
-| `NPCAttackTrackingSpeed 120` | 该动作最大转速 120°/秒，范围 0–360 |
 
 单次起手判定从判定帧开始计算转向时间。开头持续判定则从开头判定窗口结束时起算，`full` 从攻击片段结束时起算。多个 `timed` 窗口各自计算结束后的转向时间。下一窗口一旦开始，就采用该窗口的判定。比如在 0.15 动画秒开启一个 0.20 动画秒的判定窗口，再设置 `NPCAttackTrackingTurn 0.30`，判定在 0.35 动画秒结束，随后继续转向 0.30 游戏秒。
 
 新攻击、受击硬直、倒地和退出战斗会结束旧的转向。带本插件有效注释的攻击片段，以及识别到的 BFCO／MCO 普通攻击和重击片段，都可以独立开启窗口。其他无注释动作使用原版起手和挥击状态。BFCO／MCO 的实际混合和中断时序需要在游戏内核对。
+
+## 分段转速
+
+同一个 HKX 可以添加多条独立的 `NPCAttackTrackingSpeed` 注释。首条速度从动作起手就生效，后续每条从自己的动画时间戳开始生效，直到下一条有效速度注释。只有没有有效速度注释的动作才使用 INI 的 `DegreesPerSecond`。
+
+| HKX 注释时间 | 注释 | 生效区间 |
+|---:|---|---|
+| 0.20 | `NPCAttackTrackingSpeed 120` | 从动作起手至 0.50 秒前，最大 120°/游戏秒 |
+| 0.50 | `NPCAttackTrackingSpeed 180` | 从 0.50 秒起，最大 180°/游戏秒 |
+
+速度范围是 0–360，填 0 时暂停转向。速度注释只调整仍在进行的转向上限。只有一条有效速度注释时，整个动作都使用该转速。
 
 ## 游戏内验收
 

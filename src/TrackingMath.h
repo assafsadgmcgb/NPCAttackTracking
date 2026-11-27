@@ -321,7 +321,11 @@ namespace Tracking
                     if (!number || *number < 0.0F || *number > 360.0F) {
                         return false;
                     }
-                    if (start < speedTime) {
+                    const bool selectedReached = speedTime <= localTime;
+                    // Use the earliest speed until the first annotation is reached.
+                    const bool preferSpeed = start <= localTime ?
+                        !selectedReached || start > speedTime : !selectedReached && start < speedTime;
+                    if (preferSpeed) {
                         speed = *number * radiansPerDegree;
                         speedTime = start;
                     }

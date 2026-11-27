@@ -6,6 +6,28 @@ int main()
     using namespace Tracking;
     const Settings defaults;
 
+    auto iniTurn = defaults.turn;
+    iniTurn.speed = 90.0F * radiansPerDegree;
+    const auto speedAt = [&](float localTime) {
+        ClipRules rules;
+        assert(rules.Add("NPCAttackTrackingSpeed 180", 0.50F, localTime));
+        assert(rules.Add("NPCAttackTrackingSpeed 0", 0.70F, localTime));
+        assert(rules.Add("NPCAttackTrackingSpeed 120", 0.20F, localTime));
+        assert(!rules.Add("NPCAttackTrackingSpeed 361", 0.40F, localTime));
+        return rules.ResolveTurn(iniTurn).speed;
+    };
+    assert(speedAt(0.0F) == 120.0F * radiansPerDegree);
+    assert(speedAt(0.19F) == 120.0F * radiansPerDegree);
+    assert(speedAt(0.20F) == 120.0F * radiansPerDegree);
+    assert(speedAt(0.49F) == 120.0F * radiansPerDegree);
+    assert(speedAt(0.50F) == 180.0F * radiansPerDegree);
+    assert(speedAt(0.69F) == 180.0F * radiansPerDegree);
+    assert(speedAt(0.70F) == 0.0F);
+
+    ClipRules noValidSpeed;
+    assert(!noValidSpeed.Add("NPCAttackTrackingSpeed 361", 0.10F, 0.20F));
+    assert(noValidSpeed.ResolveTurn(iniTurn).speed == iniTurn.speed);
+
     ClipRules atEnd;
     assert(atEnd.Add("NPCAttackTracking timed 0.20", 0.15F, 0.15F + 0.20F));
     assert(!atEnd.active);

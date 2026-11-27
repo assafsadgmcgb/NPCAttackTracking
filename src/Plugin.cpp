@@ -706,7 +706,7 @@ extern "C" __declspec(dllexport) bool SKSEAPI SKSEPlugin_Query(
 {
     info->infoVersion = SKSE::PluginInfo::kVersion;
     info->name = pluginName;
-    info->version = 18;
+    info->version = 20;
     return skse && !skse->IsEditor() && skse->RuntimeVersion() == runtime;
 }
 
@@ -727,7 +727,7 @@ extern "C" __declspec(dllexport) bool SKSEAPI SKSEPlugin_Load(const SKSE::LoadIn
             return false;
         }
     }
-    spdlog::info("NPCAttackTracking 0.8.1 for Skyrim 1.5.97. Enabled: {}, opening detection: {:.3f} s, sector: {:.1f} / {:.1f} deg",
+    spdlog::info("NPCAttackTracking 0.8.3 for Skyrim 1.5.97. Enabled: {}, opening detection: {:.3f} s, sector: {:.1f} / {:.1f} deg",
         settings.enabled, settings.openingDetectionSeconds,
         settings.sector.right / Tracking::radiansPerDegree, settings.sector.left / Tracking::radiansPerDegree);
     return true;
