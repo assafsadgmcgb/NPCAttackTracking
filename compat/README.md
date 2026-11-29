@@ -6,4 +6,6 @@
 
 在 MO2 中将可选 ZIP 放在原 AMRR 模组之后，使兼容 DLL 生效。继续使用原 AMRR INI。NPC 攻击位移随朝向调整及 Block Cancel Fix 兼容在 [NPC Attack Tracking 主分支](https://github.com/assafsadgmcgb/NPCAttackTracking/tree/main) 提供。
 
+[下载 AMRR 0.3 可选兼容包](https://github.com/assafsadgmcgb/NPCAttackTracking/raw/refs/heads/amr/package/AMRR-0.3-Paired-Samples-Skyrim-1.5.97-optional.zip)
+
 [源码补丁](AMR-0940adf-paired-samples.patch) · [MIT 许可](AMR-LICENSE.txt)
