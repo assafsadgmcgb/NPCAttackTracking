@@ -4,6 +4,7 @@ Skyrim SE 1.5.97 的 SKSE 插件。人形 NPC 可以在近战攻击中转向当�
 
 ## 下载与演示
 
+- [下载 0.9.2 候选安装包](https://github.com/assafsadgmcgb/NPCAttackTracking/raw/refs/heads/main/package/NPCAttackTracking-0.9.2-Skyrim-1.5.97-candidate.zip)
 - [GitHub Releases](https://github.com/assafsadgmcgb/NPCAttackTracking/releases)
 - [可选 AMRR 0.3 兼容分支](https://github.com/assafsadgmcgb/NPCAttackTracking/tree/amr)
 - [下载游戏内演示视频](https://github.com/assafsadgmcgb/NPCAttackTracking/releases/download/v0.8.1/NPCAttackTracking-Demo.mp4)
