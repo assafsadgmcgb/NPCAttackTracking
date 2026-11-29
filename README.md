@@ -4,14 +4,25 @@ Skyrim SE 1.5.97 的 SKSE 插件。人形 NPC 可以在近战攻击中转向当�
 
 ## 下载与演示
 
-- [下载 0.8.3 安装包](https://github.com/assafsadgmcgb/NPCAttackTracking/releases/download/v0.8.3/NPCAttackTracking-0.8.3-Skyrim-1.5.97.zip)
+- [GitHub Releases](https://github.com/assafsadgmcgb/NPCAttackTracking/releases)
+- [可选 AMRR 0.3 兼容分支](https://github.com/assafsadgmcgb/NPCAttackTracking/tree/amr)
 - [下载游戏内演示视频](https://github.com/assafsadgmcgb/NPCAttackTracking/releases/download/v0.8.1/NPCAttackTracking-Demo.mp4)
 
 https://github.com/user-attachments/assets/f8326630-3843-4bfc-8b8c-1bd4743cd553
 
-## 安装
+## 安装与全局配置
 
-用 MO2 安装 `NPCAttackTracking-0.8.3-Skyrim-1.5.97.zip`。已有旧版时，可保留自定义 INI；要应用新版默认值，可同时更新 DLL 和 INI。需要 Skyrim SE 1.5.97、SKSE 2.0.20 和对应的 Address Library。配置文件位于 `SKSE/Plugins/NPCAttackTracking.ini`，修改后重新启动游戏。
+用 MO2 安装 0.9.2 候选版 ZIP。升级时可保留自定义 INI。需要 Skyrim SE 1.5.97、SKSE 2.0.20 和对应的 Address Library。配置文件位于 `SKSE/Plugins/NPCAttackTracking.ini`。手动编辑 INI 后需重新启动游戏。
+
+## 0.9.2 候选版
+
+NPC 转向后，动画驱动的剩余攻击位移跟随新的水平朝向。兼容 Block Cancel Fix 1.1.1 和 2.1，保留原有玩家格挡取消回调。已在 Skyrim SE 1.5.97 的隔离竞技场验证全程与延迟追踪。完整 BFCO／SCAR 连段仍待复测。
+
+## 游戏内设置
+
+安装 [SKSE Menu Framework](https://www.nexusmods.com/skyrimspecialedition/mods/120352) 后，进游戏按它的菜单键（默认 F1），打开 **NPC Attack Tracking → 设置**。菜单包含启用开关、判定模式和起手时长、转速、角度及左右覆盖、水平距离和高差、续转方式及时间、方向箭头快捷键。每项都附有用法说明。
+
+选 **应用并保存** 后，设置写入 NPCAttackTracking.ini 并在当前游戏生效，可在菜单中随时重新启用追踪。动作的 HKX 注释仍可覆盖对应选项。菜单会跟随框架字体配置中的 EnableChinese 选用中文或英文。SKSE Menu Framework 是可选依赖，未安装时仍可使用 INI。
 
 ## 游戏内方向显示
 
@@ -23,8 +34,6 @@ https://github.com/user-attachments/assets/f8326630-3843-4bfc-8b8c-1bd4743cd553
 判定窗口结束后，橙色箭头会保留最后锁定的方向，便于观察 NPC 实际转向与目标方向之间的差异。显示使用 TrueHUD V3 的调试绘制 API。没有 TrueHUD 时，基础攻击追踪仍可使用。
 
 要改键，在 INI 的 `[Debug]` 段设置 `OverlayHotkey` 为键盘 DirectInput 扫描码。F8 为 66，设为 0 会停用快捷键。旧版 INI 缺少这个字段时默认用 F8。
-
-## 全局配置
 
 | 设置 | 默认值 | 含义 |
 |---|---|---|
@@ -106,8 +115,4 @@ https://github.com/user-attachments/assets/f8326630-3843-4bfc-8b8c-1bd4743cd553
 
 日志中的 `First combat frame` 表示每帧追踪入口已执行，`First BFCO/MCO melee clip` 表示检测到框架攻击片段，`Aim` 记录目标判定和转向预算。`First correction` 记录请求和实际转向角，`Attack window` 汇总判定次数、转向帧数、累计写入角以及下一帧角度变化。
 
-## 从源码构建
-
-在 Windows PowerShell 7 中运行 `pwsh -NoProfile -File .\build.ps1 -ToolsDirectory "C:\path\to\tools"`，把路径替换成构建依赖的根目录。脚本需要 MSVC 14.51.36231、Windows SDK 10.0.26100、CommonLibSSE-NG v7.2.0、fmt 12.1.0、spdlog 1.16.0，以及 rapidcsv、DirectXMath、DirectXTK 和 OpenVR 的依赖文件。脚本中列出了工具目录下的预期布局。构建产物位于 `build/NPCAttackTracking.dll`。
-
-方向显示参考 [SCAR](https://github.com/max-su-2019/SCAR) 与 [Animation Motion Revolution](https://github.com/D7ry/AnimationMotionRevolution)，绘制调用 [TrueHUD 官方 API](https://github.com/ersh1/TrueHUD/blob/727e051f5b1935c2981e858d8145752a3e688675/src/TrueHUDAPI.h)。
+使用 `pwsh -NoProfile -File .\build.ps1` 构建。脚本默认复用本机 KTSB-Rebuild 工具目录，可使用 `-ToolsDirectory` 指定同布局目录。

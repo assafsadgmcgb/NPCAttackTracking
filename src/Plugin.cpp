@@ -4,10 +4,12 @@
 #include <SKSE/SKSE.h>
 #include <spdlog/sinks/basic_file_sink.h>
 
+#include "TrackingMenu.h"
 #include "TrueHUDAPI.h"
 
 #include <array>
 #include <atomic>
+#include <cstring>
 #include <cwchar>
 #include <filesystem>
 #include <limits>
@@ -21,10 +23,11 @@ namespace
     constexpr REL::Version runtime{ 1, 5, 97, 0 };
     constexpr auto updateSlot = 0xAD;
     constexpr REL::ID stockUpdate{ 39375 };
-    constexpr unsigned defaultOverlayKey = 66;  // DIK_F8
 
     Tracking::Settings settings;
-    unsigned overlayKey = defaultOverlayKey;
+    std::atomic_uint overlayKey = TrackingConfig::defaultOverlayKey;
+    std::filesystem::path settingsPath;
+    TrackingConfig::Values initialSettings;
     TRUEHUD_API::IVTrueHUD3* overlayHud = nullptr;
     std::atomic_bool overlayEnabled = false;
     using Update = void (*)(RE::PlayerCharacter*, float);
@@ -92,6 +95,121 @@ namespace
     double gameTime = 0.0;
     double nextPrune = 0.0;
 
+    namespace RootMotion
+    {
+        using Sample = bool (*)(RE::TESObjectREFR*, float, RE::NiPoint3*, RE::NiPoint3*, bool*);
+        using MakeBasis = RE::NiMatrix3* (*)(const RE::NiMatrix3*, RE::NiMatrix3*, const RE::NiMatrix3*);
+        REL::Relocation<Sample> sample;
+        REL::Relocation<MakeBasis> makeBasis;
+        thread_local std::optional<float> trackedYaw;
+
+        bool SampleForMovement(RE::TESObjectREFR* reference, float step, RE::NiPoint3* translation,
+                               RE::NiPoint3* rotation, bool* atEnd)
+        {
+            trackedYaw.reset();
+            const bool active = sample(reference, step, translation, rotation, atEnd);
+            if (!active || !reference || reference->IsPlayerRef() ||
+                (translation->x == 0.0F && translation->y == 0.0F)) {
+                return active;
+            }
+            if (auto* actor = reference->As<RE::Actor>()) {
+                const std::scoped_lock lock(windowsMutex);
+                const auto it = windows.find(actor->GetFormID());
+                if (it != windows.end() && !it->second.ended && it->second.turnFrames != 0) {
+                    trackedYaw = actor->GetAngleZ();
+                }
+            }
+            return active;
+        }
+
+        RE::NiMatrix3* BasisForMovement(const RE::NiMatrix3* agentBasis, RE::NiMatrix3* result,
+                                       const RE::NiMatrix3* controllerBasis)
+        {
+            auto* basis = makeBasis(agentBasis, result, controllerBasis);
+            const auto yaw = std::exchange(trackedYaw, std::nullopt);
+            if (!yaw || !std::isfinite(*yaw)) {
+                return basis;
+            }
+            // The controller can hold its original basis throughout an animation-driven attack.
+            // Rotate the world-space XY result and keep the sampled local and vertical motion.
+            const float forwardX = basis->entry[0][1];
+            const float forwardY = basis->entry[1][1];
+            if (std::hypot(forwardX, forwardY) > 1e-4F) {
+                const float correction = *yaw - std::atan2(forwardX, forwardY);
+                const float sine = std::sin(correction);
+                const float cosine = std::cos(correction);
+                for (std::size_t i = 0; i < 3; ++i) {
+                    const float x = basis->entry[0][i];
+                    const float y = basis->entry[1][i];
+                    basis->entry[0][i] = cosine * x + sine * y;
+                    basis->entry[1][i] = -sine * x + cosine * y;
+                }
+            }
+            return basis;
+        }
+
+        std::uintptr_t DirectCallTarget(std::uintptr_t address)
+        {
+            if (*reinterpret_cast<const std::uint8_t*>(address) != 0xE8) {
+                return 0;
+            }
+            std::int32_t offset;
+            std::memcpy(&offset, reinterpret_cast<const void*>(address + 1), sizeof(offset));
+            return address + 5 + offset;
+        }
+
+        const char* BlockCancelFixVersion(std::uintptr_t target)
+        {
+            const auto blockCancelFix = reinterpret_cast<std::uintptr_t>(GetModuleHandleW(L"BlockCancelFix.dll"));
+            if (!blockCancelFix || !target) {
+                return nullptr;
+            }
+            // Both verified Block Cancel Fix releases use a CommonLib call into a JMP [RIP] stub.
+            constexpr std::array<std::uint8_t, 6> trampoline{ 0xFF, 0x25, 0, 0, 0, 0 };
+            MEMORY_BASIC_INFORMATION page{};
+            constexpr auto stubSize = trampoline.size() + sizeof(std::uintptr_t);
+            if (!VirtualQuery(reinterpret_cast<const void*>(target), &page, sizeof(page)) ||
+                page.State != MEM_COMMIT || (page.Protect & (PAGE_NOACCESS | PAGE_GUARD)) ||
+                reinterpret_cast<std::uintptr_t>(page.BaseAddress) + page.RegionSize - target < stubSize ||
+                std::memcmp(reinterpret_cast<const void*>(target), trampoline.data(), trampoline.size()) != 0) {
+                return nullptr;
+            }
+            std::uintptr_t thunk;
+            std::memcpy(&thunk, reinterpret_cast<const void*>(target + trampoline.size()), sizeof(thunk));
+            if (thunk == blockCancelFix + 0x1420) {
+                return "1.1.1";
+            }
+            if (thunk == blockCancelFix + 0x11A0) {
+                return "2.1";
+            }
+            return nullptr;
+        }
+
+        bool Install()
+        {
+            const auto base = REL::Module::get().base();
+            const auto sampleCall = base + 0x7021F1;
+            const auto basisCall = base + 0x111B51B;
+            const auto sampleTarget = DirectCallTarget(sampleCall);
+            const auto basisTarget = DirectCallTarget(basisCall);
+            const auto* blockCancelFix = BlockCancelFixVersion(sampleTarget);
+            if ((!blockCancelFix && sampleTarget != base + 0x4E6360) || basisTarget != base + 0x185E80) {
+                spdlog::warn("NPC movement call targets: sample {:#x}, basis {:#x}.", sampleTarget, basisTarget);
+                return false;
+            }
+            sample = REL::Relocation<Sample>{ sampleTarget };
+            makeBasis = REL::Relocation<MakeBasis>{ base + 0x185E80 };
+            SKSE::AllocTrampoline(64);
+            auto& trampoline = SKSE::GetTrampoline();
+            trampoline.write_call<5>(sampleCall, &SampleForMovement);
+            trampoline.write_call<5>(basisCall, &BasisForMovement);
+            if (blockCancelFix) {
+                spdlog::info("Chained Block Cancel Fix {} motion sampling.", blockCancelFix);
+            }
+            return true;
+        }
+    }
+
     class OverlayInput final : public RE::BSTEventSink<RE::InputEvent*>
     {
     public:
@@ -105,10 +223,14 @@ namespace
                 return RE::BSEventNotifyControl::kContinue;
             }
 
+            const auto hotkey = overlayKey.load(std::memory_order_relaxed);
+            if (hotkey == 0) {
+                return RE::BSEventNotifyControl::kContinue;
+            }
             for (const auto* event = *events; event; event = event->next) {
                 const auto* button = event->AsButtonEvent();
                 if (button && event->GetDevice() == RE::INPUT_DEVICE::kKeyboard &&
-                    button->GetIDCode() == overlayKey && button->IsDown()) {
+                    button->GetIDCode() == hotkey && button->IsDown()) {
                     if (overlayHud) {
                         const bool enabled = !overlayEnabled.load(std::memory_order_relaxed);
                         overlayEnabled.store(enabled, std::memory_order_relaxed);
@@ -156,64 +278,33 @@ namespace
         }
     }
 
-    void ReadSettings()
+    std::filesystem::path SettingsPath()
     {
         std::array<wchar_t, 32768> executable{};
         const auto length = GetModuleFileNameW(nullptr, executable.data(), static_cast<DWORD>(executable.size()));
         if (length == 0 || length >= executable.size()) {
             spdlog::warn("Could not resolve the game directory. Using default settings.");
-            return;
+            return {};
         }
+        return std::filesystem::path(executable.data()).parent_path() /
+            L"Data/SKSE/Plugins/NPCAttackTracking.ini";
+    }
 
-        const auto file = std::filesystem::path(executable.data()).parent_path() /
-                          L"Data/SKSE/Plugins/NPCAttackTracking.ini";
-        const auto read = [&file](const wchar_t* key, UINT fallback, UINT minimum, UINT maximum) {
-            const UINT value = GetPrivateProfileIntW(L"Tracking", key, static_cast<int>(fallback), file.c_str());
-            return value >= minimum && value <= maximum ? value : fallback;
-        };
-        const auto readNumber = [&file](const wchar_t* key, float minimum, float maximum) -> std::optional<float> {
-            std::array<wchar_t, 32> text{};
-            const auto length = GetPrivateProfileStringW(L"Tracking", key, L"", text.data(),
-                static_cast<DWORD>(text.size()), file.c_str());
-            if (length == 0 || length == text.size() - 1) {
-                return std::nullopt;
+    void ApplyMenuSettings(const TrackingConfig::Values& values)
+    {
+        SKSE::GetTaskInterface()->AddTask([values] {
+            settings = values.Resolve();
+            overlayKey.store(values.overlayKey, std::memory_order_relaxed);
+            if (!values.enabled || values.overlayKey == 0) {
+                overlayEnabled.store(false, std::memory_order_relaxed);
             }
-            wchar_t* end = nullptr;
-            const float value = std::wcstof(text.data(), &end);
-            if (end != text.data() + length || !std::isfinite(value) || value < minimum || value > maximum) {
-                return std::nullopt;
+            {
+                std::scoped_lock lock(windowsMutex);
+                windows.clear();
             }
-            return value;
-        };
-        settings.enabled = read(L"Enabled", 1, 0, 1) != 0;
-        settings.turn.speed = static_cast<float>(read(L"DegreesPerSecond", 180, 0, 720)) * Tracking::radiansPerDegree;
-        settings.turn.seconds = readNumber(L"TrackingTurnSeconds", 0.0F, (std::numeric_limits<float>::max)()).value_or(0.25F);
-        std::array<wchar_t, 32> turnEnd{};
-        GetPrivateProfileStringW(L"Tracking", L"TrackingTurnEnd", L"finish",
-            turnEnd.data(), static_cast<DWORD>(turnEnd.size()), file.c_str());
-        if (std::wstring_view(turnEnd.data()) == L"duration") {
-            settings.turn.end = Tracking::TurnEnd::Duration;
-        }
-        settings.sector = Tracking::SymmetricSector(static_cast<float>(read(L"TrackingAngleDegrees", 180, 0, 360)));
-        if (const auto right = readNumber(L"TrackingRightDegrees", 0.0F, 180.0F)) {
-            settings.sector.right = (*right / 180.0F) * Tracking::pi;
-        }
-        if (const auto left = readNumber(L"TrackingLeftDegrees", -180.0F, 0.0F)) {
-            settings.sector.left = (*left / 180.0F) * Tracking::pi;
-        }
-        settings.openingDetectionSeconds = readNumber(L"OpeningDetectionSeconds", 0.0F, 10.0F)
-            .value_or(settings.openingDetectionSeconds);
-        std::array<wchar_t, 32> mode{};
-        const auto modeLength = GetPrivateProfileStringW(L"Tracking", L"TrackingMode", L"opening",
-            mode.data(), static_cast<DWORD>(mode.size()), file.c_str());
-        if (std::wstring_view(mode.data(), modeLength) == L"full") {
-            settings.mode = Tracking::Mode::Full;
-        }
-        settings.range = static_cast<float>(
-            read(L"MaxDistance", static_cast<UINT>(settings.range), 1, Tracking::maxDistance));
-        settings.height = static_cast<float>(read(L"MaxHeightDifference", 100, 1, 1024));
-        const UINT key = GetPrivateProfileIntW(L"Debug", L"OverlayHotkey", defaultOverlayKey, file.c_str());
-        overlayKey = key <= 255 ? key : defaultOverlayKey;
+            spdlog::info("Menu settings applied. Enabled: {}, speed: {} deg/s, overlay key: {}",
+                values.enabled, values.speed, values.overlayKey);
+        });
     }
 
     bool IsNearbyWorld(const RE::Actor& actor, const RE::Actor& target)
@@ -605,6 +696,9 @@ namespace
     void UpdatePlayer(RE::PlayerCharacter* player, float playerDelta)
     {
         previousUpdate(player, playerDelta);
+        if (!settings.enabled) {
+            return;
+        }
 
         const auto* timer = RE::BSTimer::GetSingleton();
         auto* processes = RE::ProcessLists::GetSingleton();
@@ -642,6 +736,35 @@ namespace
         });
     }
 
+    template<class Function>
+    bool HookUpdate(std::uintptr_t vtable, REL::ID stock, Function hook, Function& previous)
+    {
+        auto* slot = reinterpret_cast<Function*>(vtable) + updateSlot;
+        const auto next = *slot;
+        MEMORY_BASIC_INFORMATION page{};
+        constexpr DWORD executablePages = PAGE_EXECUTE | PAGE_EXECUTE_READ |
+                                          PAGE_EXECUTE_READWRITE | PAGE_EXECUTE_WRITECOPY;
+        if (!next || VirtualQuery(reinterpret_cast<const void*>(next), &page, sizeof(page)) == 0 ||
+            page.State != MEM_COMMIT || !(page.Protect & executablePages) || (page.Protect & PAGE_GUARD)) {
+            return false;
+        }
+        if (page.AllocationBase == GetModuleHandleW(nullptr) && next != REL::Relocation<Function>{ stock }.get()) {
+            return false;
+        }
+
+        DWORD protection = 0;
+        if (!VirtualProtect(slot, sizeof(*slot), PAGE_READWRITE, &protection)) {
+            return false;
+        }
+        previous = next;
+        *slot = hook;
+        DWORD unused = 0;
+        if (!VirtualProtect(slot, sizeof(*slot), protection, &unused)) {
+            spdlog::error("Could not restore vtable page protection ({}).", GetLastError());
+        }
+        return true;
+    }
+
     void OnMessage(SKSE::MessagingInterface::Message* message)
     {
         if (message->type == SKSE::MessagingInterface::kPreLoadGame ||
@@ -653,50 +776,33 @@ namespace
             lastGameFrame.store(0, std::memory_order_relaxed);
             return;
         }
-        if (message->type != SKSE::MessagingInterface::kDataLoaded || previousUpdate || !settings.enabled) {
+        if (message->type != SKSE::MessagingInterface::kDataLoaded || previousUpdate) {
             return;
         }
 
-        const REL::Relocation<std::uintptr_t> vtable{ RE::VTABLE_PlayerCharacter[0] };
-        auto* slot = reinterpret_cast<Update*>(vtable.address()) + updateSlot;
-        const auto next = *slot;
-        MEMORY_BASIC_INFORMATION page{};
-        constexpr DWORD executablePages = PAGE_EXECUTE | PAGE_EXECUTE_READ |
-                                          PAGE_EXECUTE_READWRITE | PAGE_EXECUTE_WRITECOPY;
-        if (!next || VirtualQuery(reinterpret_cast<const void*>(next), &page, sizeof(page)) == 0 ||
-            page.State != MEM_COMMIT || !(page.Protect & executablePages) ||
-            (page.Protect & PAGE_GUARD)) {
-            spdlog::error("PlayerCharacter::Update has no executable predecessor. Tracking is inactive.");
-            return;
-        }
-        const REL::Relocation<Update> original{ stockUpdate };
-        if (page.AllocationBase == GetModuleHandleW(nullptr) && next != original.get()) {
-            spdlog::error("PlayerCharacter::Update differs from the verified Skyrim 1.5.97 slot. Tracking is inactive.");
-            return;
+        if (SKSE::GetTaskInterface() && TrackingMenu::Register(settingsPath, initialSettings, ApplyMenuSettings)) {
+            spdlog::info("Registered NPC Attack Tracking settings with SKSE Menu Framework.");
         }
 
-        DWORD protection = 0;
-        if (!VirtualProtect(slot, sizeof(*slot), PAGE_READWRITE, &protection)) {
-            spdlog::error("Could not enable writes to PlayerCharacter::Update ({}). Tracking is inactive.", GetLastError());
+        const REL::Relocation<std::uintptr_t> playerVtable{ RE::VTABLE_PlayerCharacter[0] };
+        if (!HookUpdate(playerVtable.address(), stockUpdate, &UpdatePlayer, previousUpdate)) {
+            spdlog::error("Could not install the verified PlayerCharacter::Update slot. Tracking is inactive.");
             return;
-        }
-        previousUpdate = next;
-        *slot = &UpdatePlayer;
-        DWORD unused = 0;
-        if (!VirtualProtect(slot, sizeof(*slot), protection, &unused)) {
-            spdlog::error("Could not restore vtable page protection ({}).", GetLastError());
         }
         spdlog::info("PlayerCharacter::Update slot {:X} installed.", updateSlot);
-        if (overlayKey != 0) {
-            overlayHud = static_cast<TRUEHUD_API::IVTrueHUD3*>(
-                TRUEHUD_API::RequestPluginAPI(TRUEHUD_API::InterfaceVersion::V3));
-            if (auto* input = RE::BSInputDeviceManager::GetSingleton()) {
-                input->AddEventSink(&overlayInput);
-                spdlog::info("Direction overlay hotkey DIK {} registered. TrueHUD V3: {}",
-                    overlayKey, overlayHud ? "available" : "unavailable");
-            } else {
-                spdlog::warn("Could not register the direction overlay hotkey.");
-            }
+        if (RootMotion::Install()) {
+            spdlog::info("Animation-driven NPC movement basis hooks installed.");
+        } else {
+            spdlog::warn("Animation-driven NPC movement calls did not match Skyrim 1.5.97.");
+        }
+        overlayHud = static_cast<TRUEHUD_API::IVTrueHUD3*>(
+            TRUEHUD_API::RequestPluginAPI(TRUEHUD_API::InterfaceVersion::V3));
+        if (auto* input = RE::BSInputDeviceManager::GetSingleton()) {
+            input->AddEventSink(&overlayInput);
+            spdlog::info("Direction overlay hotkey DIK {} registered. TrueHUD V3: {}",
+                overlayKey.load(std::memory_order_relaxed), overlayHud ? "available" : "unavailable");
+        } else {
+            spdlog::warn("Could not register the direction overlay hotkey.");
         }
     }
 }
@@ -706,7 +812,7 @@ extern "C" __declspec(dllexport) bool SKSEAPI SKSEPlugin_Query(
 {
     info->infoVersion = SKSE::PluginInfo::kVersion;
     info->name = pluginName;
-    info->version = 20;
+    info->version = 23;
     return skse && !skse->IsEditor() && skse->RuntimeVersion() == runtime;
 }
 
@@ -719,15 +825,16 @@ extern "C" __declspec(dllexport) bool SKSEAPI SKSEPlugin_Load(const SKSE::LoadIn
     if (!StartLog()) {
         return false;
     }
-    ReadSettings();
-    if (settings.enabled) {
-        const auto* messaging = SKSE::GetMessagingInterface();
-        if (!messaging || !messaging->RegisterListener(OnMessage)) {
-            spdlog::error("Could not register the SKSE message listener.");
-            return false;
-        }
+    settingsPath = SettingsPath();
+    initialSettings = TrackingConfig::Read(settingsPath);
+    settings = initialSettings.Resolve();
+    overlayKey.store(initialSettings.overlayKey, std::memory_order_relaxed);
+    const auto* messaging = SKSE::GetMessagingInterface();
+    if (!messaging || !messaging->RegisterListener(OnMessage)) {
+        spdlog::error("Could not register the SKSE message listener.");
+        return false;
     }
-    spdlog::info("NPCAttackTracking 0.8.3 for Skyrim 1.5.97. Enabled: {}, opening detection: {:.3f} s, sector: {:.1f} / {:.1f} deg",
+    spdlog::info("NPCAttackTracking 0.9.2 for Skyrim 1.5.97. Enabled: {}, opening detection: {:.3f} s, sector: {:.1f} / {:.1f} deg",
         settings.enabled, settings.openingDetectionSeconds,
         settings.sector.right / Tracking::radiansPerDegree, settings.sector.left / Tracking::radiansPerDegree);
     return true;
