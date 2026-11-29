@@ -4,18 +4,18 @@ Skyrim SE 1.5.97 的 SKSE 插件。人形 NPC 可以在近战攻击中转向当�
 
 ## 下载与演示
 
-- [下载 0.9.2 候选安装包](https://github.com/assafsadgmcgb/NPCAttackTracking/releases/download/v0.9.2/NPCAttackTracking-0.9.2-Skyrim-1.5.97-candidate.zip)
-- [0.9.2 发布说明与 AMRR 可选包](https://github.com/assafsadgmcgb/NPCAttackTracking/releases/tag/v0.9.2)
-- [可选 AMRR 0.3 兼容分支](https://github.com/assafsadgmcgb/NPCAttackTracking/tree/amr)
+- [下载 0.9.2 安装包](https://github.com/assafsadgmcgb/NPCAttackTracking/releases/download/v0.9.2/NPCAttackTracking-0.9.2-Skyrim-1.5.97.zip)
+- [0.9.2 发布说明](https://github.com/assafsadgmcgb/NPCAttackTracking/releases/tag/v0.9.2)
+- [可选 AMRR 0.3 兼容分支](https://github.com/assafsadgmcgb/AnimationMotionRevolution/tree/amrr-0.3-compat)
 - [下载游戏内演示视频](https://github.com/assafsadgmcgb/NPCAttackTracking/releases/download/v0.8.1/NPCAttackTracking-Demo.mp4)
 
 https://github.com/user-attachments/assets/f8326630-3843-4bfc-8b8c-1bd4743cd553
 
 ## 安装与全局配置
 
-用 MO2 安装 0.9.2 候选版 ZIP。升级时可保留自定义 INI。需要 Skyrim SE 1.5.97、SKSE 2.0.20 和对应的 Address Library。配置文件位于 `SKSE/Plugins/NPCAttackTracking.ini`。手动编辑 INI 后需重新启动游戏。
+用 MO2 安装 0.9.2 ZIP。升级时可保留自定义 INI。需要 Skyrim SE 1.5.97、SKSE 2.0.20 和对应的 Address Library。配置文件位于 `SKSE/Plugins/NPCAttackTracking.ini`。手动编辑 INI 后需重新启动游戏。
 
-## 0.9.2 候选版
+## 0.9.2
 
 NPC 转向后，动画驱动的剩余攻击位移跟随新的水平朝向。兼容 Block Cancel Fix 1.1.1 和 2.1，保留原有玩家格挡取消回调。已在 Skyrim SE 1.5.97 的隔离竞技场验证全程与延迟追踪。实际 MO2 配置的日志也确认，0.9.2 成功接入 Block Cancel Fix 2.1，BFCO 重击中有追踪转向，AMRR 0.3 仍有位移缩放。原录像招式的实际落点仍待同场景对照。
 
