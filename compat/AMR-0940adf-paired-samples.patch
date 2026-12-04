@@ -1,0 +1,103 @@
+diff --git a/source/Hooks.cpp b/source/Hooks.cpp
+index d8774f9..e1f4029 100644
+--- a/source/Hooks.cpp
++++ b/source/Hooks.cpp
+@@ -803,12 +803,12 @@ namespace hooks
+ 
+ 		void ApplyTranslationModifiers(
+ 			AnimMotionData& a_motionData,
++			AnimMotionData::TranslationRuntimeState& state,
+ 			float a_motionTime,
+ 			RE::Character* a_character,
+ 			RE::NiPoint3& a_translation,
+ 			std::string_view a_clipName)
+ 		{
+-			auto& state = a_motionData.translationRuntime;
+ 			const bool hasVerticalMotion = HasVerticalMotion(a_motionData.translationList);
+ 			const bool resetRuntime = !state.initialized ||
+ 									  a_motionTime + kMotionTimeEpsilon < state.previousMotionTime;
+@@ -978,6 +978,7 @@ namespace hooks
+ 			a_translation = output;
+ 		}
+ 
++		template <bool EndOfInterval>
+ 		void ProcessTranslationDataHook(
+ 			RE::MotionDataContainer* a_container,
+ 			float a_motionTime,
+@@ -994,12 +995,18 @@ namespace hooks
+ 
+ 			if (motionData &&
+ 				SampleTranslation(motionData->translationList, a_motionTime, a_translation)) {
+-				ApplyTranslationModifiers(
+-					*motionData,
+-					a_motionTime,
+-					a_character,
+-					a_translation,
+-					a_clipName->c_str());
++				auto& state = motionData->translationRuntime;
++				// The engine subtracts samples at t - step and t. Consecutive
++				// intervals may overlap. Keep the committed cursor at t - step
++				// so the next interval does not look like a clip rewind.
++				if constexpr (EndOfInterval) {
++					auto preview = state;
++					ApplyTranslationModifiers(*motionData, preview, a_motionTime,
++						a_character, a_translation, a_clipName->c_str());
++				} else {
++					ApplyTranslationModifiers(*motionData, state, a_motionTime,
++						a_character, a_translation, a_clipName->c_str());
++				}
+ 				return;
+ 			}
+ 
+@@ -1139,10 +1146,10 @@ namespace hooks
+ 
+ 			utils::WriteCallTrampoline<5>(
+ 				translation1,
+-				Hook{ reinterpret_cast<void*>(ProcessTranslationDataHook) });
++				Hook{ reinterpret_cast<void*>(ProcessTranslationDataHook<false>) });
+ 			utils::WriteCallTrampoline<5>(
+ 				translation2,
+-				Hook{ reinterpret_cast<void*>(ProcessTranslationDataHook) });
++				Hook{ reinterpret_cast<void*>(ProcessTranslationDataHook<true>) });
+ 			utils::WriteCallTrampoline<5>(
+ 				rotation1,
+ 				Hook{ reinterpret_cast<void*>(ProcessRotationDataHook) });
+diff --git a/source/main.cpp b/source/main.cpp
+index 02dbfef..8d854b8 100644
+--- a/source/main.cpp
++++ b/source/main.cpp
+@@ -73,8 +73,24 @@ namespace
+ 	}
+ }
+ 
++SKSE_EXPORT constinit SKSE::PluginDeclaration SKSEPlugin_Version({
++	.Version = REL::Version{ 2, 0, 0, 0 },
++	.Name = "AnimationMotionRevolution",
++	.Author = "alexsylex",
++	.RuntimeCompatibility = REL::Version{ 1, 5, 97, 0 },
++});
++
++SKSE_EXPORT bool SKSEPlugin_Query(const SKSE::QueryInterface* skse, SKSE::PluginInfo* info)
++{
++	*info = { SKSE::PluginInfo::kVersion, "AnimationMotionRevolution", 0x02000000 };
++	return skse && !skse->IsEditor() && skse->RuntimeVersion() == REL::Version{ 1, 5, 97, 0 };
++}
++
+ SKSEPluginLoad(const SKSE::LoadInterface* a_skse)
+ {
++	if (!a_skse || a_skse->RuntimeVersion() != REL::Version{ 1, 5, 97, 0 }) {
++		return false;
++	}
+ 	REL::Module::reset();
+ 
+ 	const auto* plugin = SKSE::PluginDeclaration::GetSingleton();
+@@ -91,7 +107,8 @@ SKSEPluginLoad(const SKSE::LoadInterface* a_skse)
+ 	}
+ 	settings::Init("AnimationMotionRevolution.ini");
+ 	logger::set_level(settings::debug::logLevel, settings::debug::logLevel);
+-	logger::info("[AMR-DIAG] diagnostic build 2026-09-02-segments; runtime {}", REL::Module::get().version().string());
++	logger::info("[AMR-DIAG] NPC Attack Tracking compatibility build: paired translation samples; runtime {}",
++		REL::Module::get().version().string());
+ 
+ 	hooks::Install();
+ 
